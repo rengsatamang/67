@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skybound Run - Ultra Slow Edition</title>
+    <style>
+        body {
+            margin: 0;
+            background: #111;
+            color: #fff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            background: linear-gradient(to bottom, #1a0b2e, #4c1c5c);
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+        #instructions {
+            margin-top: 15px;
+            text-align: center;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <div id="instructions">
+        <strong>Controls:</strong> Press/Hold <strong>SPACEBAR</strong> or <strong>CLICK/TAP</strong> to Jump / Fly! <br>
+        <em>Pace: ULTRA SLOW. Collect Blue Crystals for Flight Fuel. Avoid Red Obstacles!</em>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Game States
+let gameActive = true;
+let score = 0;
+
+// Player Object (Adjusted for ultra-slow, floaty physics)
+const player = {
+    x: 100,
+    y: 300,
+    width: 30,
+    height: 30,
+    vy: 0,
+    gravity: 0.15,       // Very low gravity for a slow-motion fall
+    jumpForce: -5.0,     // Gentle jump to match the low gravity
+    flyForce: -0.25,     // Soft upward thrust for flying
+    fuel: 100,
+    maxFuel: 100,
+    isGrounded: false,
+    state: 'running'
+};
+
+// Environment & Obstacles
+const groundY = 350;
+let obstacles = [];
+let crystals = [];
+let spawnTimer = 0;
+
+// Input Handling
+let isPressing = false;
+
+window.addEventListener('keydown', (e) => { if (e.code === 'Space') isPressing = true; });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') isPressing = false; });
+window.addEventListener('mousedown', () => isPressing = true);
+window.addEventListener('mouseup', () => isPressing = false);
+window.addEventListener('touchstart', () => isPressing = true);
+window.addEventListener('touchend', () => isPressing = false);
+
+function spawnObjects() {
+    spawnTimer++;
+    
+    // Spawns are spaced much further apart to accommodate the slower scroll speed
+    if (spawnTimer % 220 === 0) { 
+        let type = Math.random() > 0.5 ? 'ground' : 'air';
+        obstacles.push({
+            x: canvas.width,
+            y: type === 'ground' ? groundY - 40 : groundY - 150,
+            width: 30,
+            height: type === 'ground' ? 40 : 30,
+            speed: 1.2 + (score * 0.01) // Ultra-slow base speed and minimal scaling
+        });
+    }
+    if (spawnTimer % 160 === 0) { 
+        crystals.push({
+            x: canvas.width,
+            y: groundY - 80 - Math.random() * 120,
+            radius: 8,
+            speed: 1.2 + (score * 0.01),
+            collected: false
+        });
+    }
+}
+
+function update() {
+    if (!gameActive) return;
+
+    score++;
+
+    // --- Mechanics Logic ---
+    
+    // 1. Running & Ground Check
+    if (player.y + player.height >= groundY) {
+        player.y = groundY - player.height;
+        player.vy = 0;
+        player.isGrounded = true;
+        player.state = 'running';
+        if (player.fuel < player.maxFuel) player.fuel += 0.4; // Recharges easily
+    } else {
+        player.isGrounded = false;
+    }
+
+    // 2. Jumping vs Flying Logic
+    if (isPressing) {
+        if (player.isGrounded) {
+            player.vy = player.jumpForce;
+            player.isGrounded = false;
+            player.state = 'jumping';
+        } else if (player.fuel > 0) {
+            player.vy += player.flyForce;
+            player.fuel -= 0.4; // Fuel lasts longer to match the slow pace
+            player.state = 'flying';
+        }
+    } else if (!player.isGrounded) {
+        player.state = 'jumping';
+    }
+
+    // Apply physics
+    player.vy += player.gravity;
+    
+    // Limit maximum falling and rising speeds for safety
+    if (player.state === 'flying' && player.vy < -2.5) player.vy = -2.5; 
+    if (player.vy > 5) player.vy = 5; 
+    
+    player.y += player.vy;
+
+    // --- Update Obstacles & Crystals ---
+    spawnObjects();
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+        let obs = obstacles[i];
+        obs.x -= obs.speed;
+
+        // Collision Check
+        if (player.x < obs.x + obs.width &&
+            player.x + player.width > obs.x &&
+            player.y < obs.y + obs.height &&
+            player.y + player.height > obs.y) {
+            gameActive = false;
+        }
+
+        if (obs.x + obs.width < 0) obstacles.splice(i, 1);
+    }
+
+    for (let i = crystals.length - 1; i >= 0; i--) {
+        let cry = crystals[i];
+        cry.x -= cry.speed;
+
+        // Collision Check
+        let distX = Math.abs(cry.x - (player.x + player.width / 2));
+        let distY = Math.abs(cry.y - (player.y + player.height / 2));
+        if (distX < (player.width / 2 + cry.radius) && distY < (player.height / 2 + cry.radius)) {
+            player.fuel = Math.min(player.maxFuel, player.fuel + 40);
+            crystals.splice(i, 1);
+            continue;
+        }
+
+        if (cry.x + cry.radius < 0) crystals.splice(i, 1);
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Ground
+    ctx.fillStyle = '#2d1440';
+    ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+    ctx.fillStyle = '#a142b3';
+    ctx.fillRect(0, groundY, canvas.width, 4);
+
+    // Draw Player
+    if (player.state === 'running') {
+        ctx.fillStyle = '#00ffcc';
+    } else if (player.state === 'jumping') {
+        ctx.fillStyle = '#00ccff';
+    } else if (player.state === 'flying') {
+        ctx.fillStyle = '#ff00ff';
+        ctx.fillStyle = '#ff9900';
+        ctx.fillRect(player.x + 5, player.y + player.height, 20, 6 + Math.random() * 4);
+        ctx.fillStyle = '#ff00ff';
+    }
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+
+    // Draw Obstacles
+    ctx.fillStyle = '#ff3333';
+    obstacles.forEach(obs => {
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+    });
+
+    // Draw Crystals
+    ctx.fillStyle = '#00ffff';
+    crystals.forEach(cry => {
+        ctx.beginPath();
+        ctx.arc(cry.x, cry.y, cry.radius, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // UI: Score
+    ctx.fillStyle = '#fff';
+    ctx.font = '20px sans-serif';
+    ctx.fillText(`Score: ${Math.floor(score / 30)}`, 20, 40);
+
+    // UI: Fuel Bar
+    ctx.fillText('Fuel: ', 600, 40);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(660, 25, 100, 18);
+    ctx.fillStyle = player.fuel > 20 ? '#ff00ff' : '#ff3333';
+    ctx.fillRect(660, 25, player.fuel, 18);
+
+    // Game Over Overlay
+    if (!gameActive) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#fff';
+        ctx.font = '40px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 20);
+        ctx.font = '20px sans-serif';
+        ctx.fillText('Press SPACE or Click to Restart', canvas.width / 2, canvas.height / 2 + 30);
+        ctx.textAlign = 'start';
+    }
+}
+
+function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+function restartGame() {
+    if (!gameActive) {
+        obstacles = [];
+        crystals = [];
+        score = 0;
+        player.y = 300;
+        player.vy = 0;
+        player.fuel = 100;
+        gameActive = true;
+    }
+}
+window.addEventListener('keydown', (e) => { if (e.code === 'Space') restartGame(); });
+window.addEventListener('mousedown', restartGame);
+window.addEventListener('touchstart', restartGame);
+
+loop();
+</script>
+</body>
+</html>
